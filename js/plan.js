@@ -5,7 +5,44 @@
   var G = function () { return window.BP_GOALS; }, LV = function () { return window.BP_LEVELS; };
 
   /* ================= Welcome + onboarding ================= */
-  var D = BP.draft = { goal: "powerbuilding", days: 4, weekdays: [1, 2, 4, 5], level: "I", unit: "kg", bw: "", est: {} };
+  var D = BP.draft = { goal: "powerbuilding", days: 4, weekdays: [1, 2, 4, 5], level: "I", unit: "kg", bw: "", est: {}, split: "", custom: [] };
+
+  /* ---------- split picker (onboarding + change plan) ---------- */
+  function ensureSplit(st) {
+    var list = window.BP_PLAN.splits(st.goal, st.days);
+    if (st.split !== "custom" && !list.some(function (x) { return x.id === st.split; })) st.split = list[0] ? list[0].id : "custom";
+    var base = (list[0] || { days: [] }).days, types = window.BP_PLAN.dayTypes(st.goal).map(function (t) { return t.key; });
+    st.custom = (st.custom || []).filter(function (k) { return types.indexOf(k) >= 0; }).slice(0, st.days);
+    while (st.custom.length < st.days) st.custom.push(base[st.custom.length] || types[st.custom.length % types.length]);
+  }
+  function dayKeysFor(st) { ensureSplit(st); return st.split === "custom" ? st.custom.slice() : window.BP_PLAN.split(st.goal, st.split).days.slice(); }
+  BP.dayKeysFor = dayKeysFor;
+  function orderedWd(wd) { return (wd || []).slice().sort(function (a, b) { return ((a + 6) % 7) - ((b + 6) % 7); }); }
+  function splitPicker(st, wd) {
+    ensureSplit(st);
+    var list = window.BP_PLAN.splits(st.goal, st.days), types = window.BP_PLAN.dayTypes(st.goal), w = orderedWd(wd);
+    var dayList = function (keys, editable) {
+      var days = window.BP_PLAN.days(st.goal, keys);
+      return '<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:4px">' + days.map(function (d, i) {
+        var lbl = w[i] != null ? BP.DOW[w[i]] : "Day " + (i + 1);
+        if (editable) return '<div class="row" style="padding:6px 0"><span class="mono small muted" style="width:38px">' + lbl + '</span><select data-cday="' + i + '" class="grow" style="padding:9px 10px">' + types.map(function (t) { return '<option value="' + t.key + '"' + (t.key === keys[i] ? " selected" : "") + ">" + esc(t.name) + "</option>"; }).join("") + "</select></div>";
+        return '<div style="display:grid;grid-template-columns:38px 1fr;gap:2px 8px;padding:7px 0;border-top:' + (i ? "1px solid var(--line)" : "0") + '"><span class="mono small muted" style="padding-top:2px">' + lbl + "</span><b style=\"font-size:15px\">" + esc(d.name) + '</b><span></span><span class="small muted">' + esc(d.focus) + "</span></div>";
+      }).join("") + "</div>";
+    };
+    var h = '<div class="choices">' + list.map(function (sp) {
+      var on = st.split === sp.id;
+      return '<div class="choice ' + (on ? "on" : "") + '" data-split="' + sp.id + '" role="button" style="flex-wrap:wrap"><div class="grow"><div class="t" style="font-size:16px">' + esc(sp.name) + "</div>" + (on ? dayList(sp.days, false) : "") + '</div><span class="tick" style="align-self:flex-start"></span></div>';
+    }).join("");
+    var onC = st.split === "custom";
+    h += '<div class="choice ' + (onC ? "on" : "") + '" data-split="custom" role="button"><div class="grow"><div class="t" style="font-size:16px">' + ic("edit").replace('class=""', 'style="width:16px;height:16px;vertical-align:-2px"') + ' Mix your own split</div><div class="s">Pick the session for each training day.</div>' + (onC ? dayList(st.custom, true) : "") + '</div><span class="tick" style="align-self:flex-start"></span></div></div>';
+    return h;
+  }
+  function bindSplitPicker(root, st, redraw) {
+    BP.$$("[data-split]", root).forEach(function (b) {
+      b.onclick = function (ev) { if (ev.target.closest("select")) return; var id = b.getAttribute("data-split"); if (st.split === id) return; st.split = id; redraw(); };
+    });
+    BP.$$("[data-cday]", root).forEach(function (sel) { sel.onchange = function () { st.custom[+sel.getAttribute("data-cday")] = sel.value; redraw(); }; });
+  }
   R.welcome = function () {
     BP.after = function () { $("#nav").classList.add("hidden"); };
     return '<div class="splash">' + BP.wordmark("#F2F3F7") +
@@ -34,11 +71,12 @@
         $("#obOwn").onclick = function () { D.own = true; BP.go("/onboard/4"); };
       };
     } else if (step === 2) {
-      h = obShell(2, "How many days?", "Pick a schedule you can keep. Consistency beats volume.",
-        '<div class="seg" id="obDays">' + [3, 4, 5].map(function (n) { return '<button class="' + (D.days === n ? "on" : "") + '" data-n="' + n + '">' + n + " days</button>"; }).join("") + "</div>" +
+      ensureSplit(D);
+      h = obShell(2, "Your week", "How many days, which days, and how to split them.",
+        '<div class="field"><label>Days per week</label><div class="seg" id="obDays">' + [2, 3, 4, 5, 6].map(function (n) { return '<button class="' + (D.days === n ? "on" : "") + '" data-n="' + n + '">' + n + "</button>"; }).join("") + "</div></div>" +
         '<div class="section-h"><h2>Which days?</h2><span class="small muted" id="obCnt">' + D.weekdays.length + " of " + D.days + "</span></div>" +
         '<div class="dow">' + [1, 2, 3, 4, 5, 6, 0].map(function (d) { return '<button data-d="' + d + '" class="' + (D.weekdays.indexOf(d) >= 0 ? "on" : "") + '">' + BP.DOW[d].charAt(0) + "</button>"; }).join("") + "</div>" +
-        '<div class="card flat" style="margin-top:18px"><div class="eyebrow">Split</div><div style="font-weight:700;margin-top:4px">' + esc(window.BP_PROGRAMS[D.goal + "-" + D.days].split) + "</div></div>",
+        '<div class="section-h"><h2>Split</h2><span class="small muted">' + window.BP_PLAN.splits(D.goal, D.days).length + ' options + your own</span></div>' + splitPicker(D, D.weekdays),
         '<button class="btn" id="obNext" ' + (D.weekdays.length === D.days ? "" : "disabled") + ">Continue</button>");
       BP.after = function () {
         BP.$$("#obDays button").forEach(function (b) { b.onclick = function () { D.days = +b.getAttribute("data-n"); D.weekdays = window.BP_DEFAULT_DAYS[D.days].slice(); BP.rerender(); }; });
@@ -49,6 +87,7 @@
             BP.rerender();
           };
         });
+        bindSplitPicker(document, D, BP.rerender);
         $("#obNext").onclick = function () { BP.go("/onboard/3"); };
       };
     } else if (step === 3) {
@@ -80,7 +119,7 @@
         $("#obSkip").onclick = function () { D.est = {}; BP.go("/onboard/6"); };
       };
     } else {
-      var pid = D.goal + "-" + D.days, p = window.BP_PROGRAMS[pid], wds = D.weekdays.slice().sort(function (a, b) { return ((a + 6) % 7) - ((b + 6) % 7); });
+      var p = { days: window.BP_PLAN.days(D.goal, dayKeysFor(D)) }, wds = orderedWd(D.weekdays);
       h = obShell(6, "Your plan", G()[D.goal].name + " · " + D.days + " days · " + LV()[D.level].name,
         '<div class="card ink"><div class="eyebrow">4-week blocks</div><div class="blockbar">' + window.BP_WEEKS.map(function (w, i) { return '<i class="' + (i === 0 ? "on" : "") + '"></i>'; }).join("") + '</div><div class="row between small" style="margin-top:8px;color:#9097A6">' + window.BP_WEEKS.map(function (w) { return "<span>" + w.name + "</span>"; }).join("") + "</div></div>" +
         '<div class="list" style="margin-top:12px">' + p.days.map(function (d, i) {
@@ -98,12 +137,12 @@
     var bw = BP.toKg(D.bw);
     if (bw > 0) { S.profile.bw = bw; S.body.weights.push({ date: BP.today(), kg: bw }); }
     Object.keys(D.est || {}).forEach(function (id) { var e = D.est[id], w = BP.toKg(e.w), r = parseInt(e.r, 10) || 1; if (w > 0) S.profile.estimates[id] = BP.e1rm(w, r); });
-    if (!own) setProgram(D.goal, D.days, D.level, D.weekdays);
+    if (!own) setProgram(D.goal, D.days, D.level, D.weekdays, D.split, dayKeysFor(D));
     S.onboarded = true; BP.save(true);
     if (own) BP.go("/builder/new", true); else { BP.go("/home", true); setTimeout(function () { BP.toast("Plan ready. Week 1 starts now."); }, 300); }
   }
-  function setProgram(goal, days, level, weekdays) {
-    BP.S.plan = { type: "program", id: goal + "-" + days, goal: goal, days: days, level: level, startedAt: new Date().toISOString(), weekOffset: 0, weekdays: weekdays.slice(), swaps: {} };
+  function setProgram(goal, days, level, weekdays, split, dayKeys) {
+    BP.S.plan = { type: "program", id: goal + ":" + split, goal: goal, days: days, split: split, dayKeys: dayKeys.slice(), level: level, startedAt: new Date().toISOString(), weekOffset: 0, weekdays: weekdays.slice(), swaps: {} };
   }
   BP.setProgram = setProgram;
 
@@ -180,7 +219,7 @@
     var S = BP.S, plan = S.plan, h = '<div class="screen"><div class="topbar"><h1 class="d">Train</h1><button class="iconbtn" data-go="/settings">' + ic("gear") + "</button></div>";
     if (plan) {
       var wk = BP.planWeek(), days = BP.planDays(), wds = (plan.weekdays || []).slice().sort(function (a, b) { return ((a + 6) % 7) - ((b + 6) % 7); });
-      h += '<div class="card ink"><div class="eyebrow">Current plan</div><div class="d" style="font-size:26px;margin:8px 0 4px">' + esc(BP.planName()) + "</div>";
+      h += '<div class="card ink"><div class="eyebrow">Current plan</div><div class="d" style="font-size:26px;margin:8px 0 4px">' + esc(plan.type === "program" ? window.BP_GOALS[plan.goal].name : BP.planName()) + "</div>" + (plan.type === "program" ? '<div style="font-weight:700;margin-bottom:4px">' + esc(BP.splitName()) + "</div>" : "");
       if (plan.type === "program") {
         h += '<div class="small" style="color:#9097A6">' + window.BP_LEVELS[plan.level].name + " · Block " + wk.block + ", week " + (wk.wib + 1) + " of 4 · " + wk.week.name + " (RPE " + wk.week.rpe + ")</div>" +
           '<div class="blockbar">' + [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < wk.wib ? "done" : i === wk.wib ? "on" : "") + '"></i>'; }).join("") + '</div><p class="small" style="color:#9097A6;margin:10px 0 0">' + esc(wk.week.note) + " Accessories rotate each block.</p>";
@@ -208,21 +247,24 @@
   };
   function changePlanSheet() {
     var S = BP.S, cur = S.plan && S.plan.type === "program" ? S.plan : null;
-    var st = { goal: cur ? cur.goal : "powerbuilding", days: cur ? cur.days : 4, level: cur ? cur.level : "I" };
+    var st = { goal: cur ? cur.goal : "powerbuilding", days: cur ? cur.days : 4, level: cur ? cur.level : "I", split: cur ? cur.split : "", custom: cur && cur.split === "custom" ? cur.dayKeys.slice() : [] };
+    var wd = function () { return cur && cur.weekdays.length === st.days ? cur.weekdays : window.BP_DEFAULT_DAYS[st.days]; };
     function draw() {
-      var sh = BP.sheet('<h3 class="d">Choose a program</h3><p class="sub">Switching starts a fresh block. Your history and PRs stay.</p>' +
+      var old = $("#sheet"), y = old ? old.scrollTop : 0;
+      var sh = BP.sheet('<h3 class="d">Change plan</h3><p class="sub">Switching starts a fresh block. Your history and PRs stay.</p>' +
         '<div class="choices">' + Object.keys(G()).map(function (k) { return choice(st.goal === k, G()[k].name, G()[k].blurb, 'data-goal="' + k + '"'); }).join("") + "</div>" +
-        '<div class="field" style="margin-top:14px"><label>Days per week</label><div class="seg">' + [3, 4, 5].map(function (n) { return '<button data-n="' + n + '" class="' + (st.days === n ? "on" : "") + '">' + n + "</button>"; }).join("") + "</div></div>" +
+        '<div class="field" style="margin-top:14px"><label>Days per week</label><div class="seg">' + [2, 3, 4, 5, 6].map(function (n) { return '<button data-n="' + n + '" class="' + (st.days === n ? "on" : "") + '">' + n + "</button>"; }).join("") + "</div></div>" +
         '<div class="field" style="margin-top:12px"><label>Level</label><div class="seg">' + ["B", "I", "E"].map(function (l) { return '<button data-lv="' + l + '" class="' + (st.level === l ? "on" : "") + '">' + LV()[l].name + "</button>"; }).join("") + "</div></div>" +
-        '<p class="small muted" style="margin:12px 0">' + esc(window.BP_PROGRAMS[st.goal + "-" + st.days].split) + "</p>" +
-        '<button class="btn" id="cpGo">Start this program</button>' +
+        '<div class="section-h"><h2>Split</h2></div>' + splitPicker(st, wd()) +
+        '<button class="btn" id="cpGo" style="margin-top:14px">Start this plan</button>' +
         (S.routines.length ? '<div class="section-h"><h2>Or use a routine</h2></div><div class="list">' + S.routines.map(function (r) { return '<button class="li" data-rt="' + r.id + '"><div class="grow"><div class="t">' + esc(r.name) + '</div><div class="s">' + r.days.length + " days</div></div>" + ic("chev", "chev") + "</button>"; }).join("") + "</div>" : ""));
-      BP.$$("[data-goal]", sh).forEach(function (b) { b.onclick = function () { st.goal = b.getAttribute("data-goal"); draw(); }; });
-      BP.$$("[data-n]", sh).forEach(function (b) { b.onclick = function () { st.days = +b.getAttribute("data-n"); draw(); }; });
+      sh.scrollTop = y;
+      BP.$$("[data-goal]", sh).forEach(function (b) { b.onclick = function () { st.goal = b.getAttribute("data-goal"); st.split = ""; st.custom = []; draw(); }; });
+      BP.$$("[data-n]", sh).forEach(function (b) { b.onclick = function () { st.days = +b.getAttribute("data-n"); st.split = ""; draw(); }; });
       BP.$$("[data-lv]", sh).forEach(function (b) { b.onclick = function () { st.level = b.getAttribute("data-lv"); draw(); }; });
+      bindSplitPicker(sh, st, draw);
       $("#cpGo", sh).onclick = function () {
-        var wd = cur && cur.weekdays.length === st.days ? cur.weekdays : window.BP_DEFAULT_DAYS[st.days];
-        setProgram(st.goal, st.days, st.level, wd); BP.save(); BP.closeSheet(); BP.rerender(); BP.toast("New plan started: " + BP.planName());
+        setProgram(st.goal, st.days, st.level, wd(), st.split, dayKeysFor(st)); BP.save(); BP.closeSheet(); BP.rerender(); BP.toast("New plan started: " + BP.splitName());
       };
       BP.$$("[data-rt]", sh).forEach(function (b) { b.onclick = function () { BP.useRoutine(b.getAttribute("data-rt")); }; });
     }
@@ -487,10 +529,18 @@
     return h;
   };
   BP.exportData = function () {
-    var blob = new Blob([JSON.stringify(BP.S, null, 1)], { type: "application/json" });
-    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "barpath-backup-" + BP.today() + ".json";
-    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-    BP.toast("Backup downloaded.");
+    var name = "barpath-backup-" + BP.today() + ".json", text = JSON.stringify(BP.S, null, 1);
+    var blob = new Blob([text], { type: "application/json" });
+    var file = null; try { file = new File([blob], name, { type: "application/json" }); } catch (e) {}
+    var download = function () {
+      var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      BP.toast("Backup downloaded.");
+    };
+    // Phones: share sheet → Save to Files / AirDrop / Drive. Desktop: download.
+    if (file && navigator.canShare && navigator.canShare({ files: [file] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+      navigator.share({ files: [file], title: "Barpath backup" }).then(function () { BP.toast("Backup saved."); }).catch(function (e) { if (!e || e.name !== "AbortError") download(); });
+    } else download();
   };
   BP.importFile = function (file) {
     var rd = new FileReader();

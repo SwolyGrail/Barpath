@@ -3,7 +3,7 @@
   "use strict";
   var BP = window.BP = {};
   var KEY = "barpath:v2", OLD = "barpath:v1";
-  BP.VERSION = "2.0.0";
+  BP.VERSION = "2.1.0";
 
   /* ---------- helpers ---------- */
   var $ = BP.$ = function (s, r) { return (r || document).querySelector(s); };
@@ -93,6 +93,12 @@
     Object.keys(d).forEach(function (k) { if (s[k] === undefined || s[k] === null && k !== "plan" && k !== "active") s[k] = d[k]; });
     ["settings", "profile", "body", "game"].forEach(function (k) { Object.keys(d[k]).forEach(function (j) { if (s[k][j] === undefined) s[k][j] = d[k][j]; }); });
     if (!Array.isArray(s.sessions)) s.sessions = [];
+    // Barpath 2.0 plans had a fixed split per day count; 2.1 stores the split's day list
+    var pl = s.plan;
+    if (pl && pl.type === "program" && !Array.isArray(pl.dayKeys)) {
+      var sp = window.BP_PLAN.split(pl.goal, window.BP_PLAN.legacy[pl.id] || "") || window.BP_PLAN.splits(pl.goal, pl.days || 4)[0];
+      if (sp) { pl.split = sp.id; pl.dayKeys = sp.days.slice(); pl.id = pl.goal + ":" + sp.id; }
+    }
     return s;
   }
   BP.load = function () {
@@ -184,7 +190,7 @@
     var ap = o.activeProgram;
     if (ap && ap.goal && !ap.custom) {
       var goal = ap.goal === "cardio" ? "endurance" : ap.goal, days = clamp(+ap.days || 4, 3, 5);
-      if (!window.BP_PROGRAMS[goal + "-" + days]) goal = "powerbuilding";
+      if (!window.BP_GOALS[goal]) goal = "powerbuilding";
       s.plan = { type: "program", id: goal + "-" + days, goal: goal, days: days, level: ({ beginner: "B", intermediate: "I", advanced: "E", expert: "E" })[ap.exp] || "I", startedAt: o.startedAt || new Date().toISOString(), weekOffset: o.weekOffset || 0, weekdays: (ap.weekdays && ap.weekdays.length === days) ? ap.weekdays.slice() : window.BP_DEFAULT_DAYS[days].slice(), swaps: {} };
     } else if (ap && ap.custom && o.customPrograms && o.customPrograms[ap.id]) {
       var cp = o.customPrograms[ap.id];
@@ -293,13 +299,18 @@
   BP.planDays = function (plan) {
     plan = plan || BP.S.plan; if (!plan) return [];
     if (plan.type === "routine") { var r = BP.routine(plan.id); return r ? r.days : []; }
-    var p = window.BP_PROGRAMS[plan.id]; return p ? p.days : [];
+    return window.BP_PLAN.days(plan.goal, plan.dayKeys || []);
+  };
+  BP.splitName = function (plan) {
+    plan = plan || BP.S.plan; if (!plan || plan.type !== "program") return "";
+    if (plan.split === "custom") return (plan.dayKeys || []).map(function (k) { var t = window.BP_PLAN.days(plan.goal, [k])[0]; return t ? t.name : k; }).join(" / ");
+    var sp = window.BP_PLAN.split(plan.goal, plan.split); return sp ? sp.name : (plan.dayKeys || []).length + " days";
   };
   BP.routine = function (id) { return (BP.S.routines || []).filter(function (r) { return r.id === id; })[0] || null; };
   BP.planName = function (plan) {
     plan = plan || BP.S.plan; if (!plan) return "No plan";
     if (plan.type === "routine") { var r = BP.routine(plan.id); return r ? r.name : "Routine"; }
-    return window.BP_GOALS[plan.goal].name + " · " + plan.days + " days";
+    return window.BP_GOALS[plan.goal].name + " · " + BP.splitName(plan);
   };
   /* Build concrete items for plan day dayIdx at a given week */
   BP.buildDay = function (dayIdx, date, plan) {

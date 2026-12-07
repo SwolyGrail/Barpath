@@ -77,7 +77,7 @@ html[data-mode="lift"] .card.ink { background: var(--surface-2); color: var(--in
 .section-h button { font-size: 13px; font-weight: 600; color: var(--accent-text); }
 
 /* Buttons */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; padding: 0 22px; border-radius: 16px; font-weight: 700; font-size: 16px; background: var(--ir); color: var(--on-ir); transition: transform .12s var(--ease), filter .2s; width: 100%; }
+.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; padding: 0 22px; border-radius: 16px; font-weight: 700; font-size: 16px; background: var(--ir); color: var(--on-ir); transition: transform .12s var(--ease), filter .2s; width: 100%; }
 .btn:active { transform: scale(.98); filter: brightness(.95); }
 .btn.secondary { background: var(--surface); color: var(--ink); border: 1.5px solid var(--line); }
 .btn.dark { background: var(--ink); color: var(--bg); }
