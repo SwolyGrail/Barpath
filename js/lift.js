@@ -37,8 +37,9 @@
   };
   function fillSets(it, e) {
     var t = it.target || (it.target = { sets: 3, reps: "8–12", rpe: 8 });
-    it.sug = BP.suggest(e, t.reps, t.rpe);
-    if (it.sug && t.deload) it.sug = BP.roundLoad(it.sug * 0.85, e);
+    var info = BP.suggestInfo(e, t.reps, t.rpe);
+    it.sug = info ? info.w : null; it.why = info ? info.why : "";
+    if (it.sug && t.deload) { it.sug = BP.roundLoad(it.sug * 0.85, e); it.why = "Deload week: about 15% lighter. Move well, leave reps in the tank."; }
     it.sets = [];
     for (var i = 0; i < (t.sets || 3); i++) it.sets.push({ w: null, r: null, rpe: null, warm: false, done: false });
   }
@@ -71,23 +72,43 @@
     var colW = cardio ? "km" : timed ? "+" + BP.unit() : BP.unit(), colR = cardio ? "min" : timed ? "sec" : "reps";
     var lo = parseInt(it.target.reps, 10) || "", wn = 0, n = 0;
     var h = '<div class="exc ' + (isCur ? "cur " : "") + (allDone ? "done-all " : "") + (letter ? "in-ss" : "") + '" data-i="' + i + '">';
-    h += '<div class="exc-h">' + BP.exIcon(e.ic) + '<div class="grow"><div class="t">' + (letter ? '<span class="ss-tag">' + letter + "</span> " : "") + esc(e.n) + '</div><div class="s">' + targetLine(it, e) + '</div></div><button class="iconbtn ghost" data-more="' + i + '" aria-label="More">' + ic("more") + "</button></div>";
+    var why = it.why || (fillWhy(it, e));
+    var last = lastOf(it.ex), lw = last ? last.sets : [];
+    h += '<div class="exc-h">' + BP.exIcon(e.ic) + '<div class="grow"><div class="t">' + (letter ? '<span class="ss-tag">' + letter + "</span> " : "") + esc(e.n) + '</div><div class="s">' + targetLine(it, e) + '</div>' + (why ? '<div class="why">' + esc(why) + "</div>" : "") + '</div><button class="iconbtn ghost" data-more="' + i + '" aria-label="More">' + ic("more") + "</button></div>";
     h += '<div class="exc-tools"><button data-swap="' + i + '">' + "⇄ Swap</button>" + (/Barbell|Trap Bar|Smith/.test(e.e) && !timed ? '<button data-plates="' + i + '">◎ Plates</button>' : "") + '<button data-cues="' + i + '">Form</button>' + (i < BP.S.active.items.length - 1 ? '<button data-link="' + i + '">' + (it.link ? "Unlink superset" : "Superset ↓") + "</button>" : "") + "</div>";
     if (it.target.presc && cardio) h += '<div class="cardio-box"><div class="presc">' + esc(it.target.presc) + "</div></div>";
     h += '<div class="sets"><div class="set-h"><span class="center">Set</span><span class="center">' + colW + '</span><span class="center">' + colR + '</span><span class="center">RPE</span><span></span></div>';
     h += it.sets.map(function (s, j) {
-      var label = s.warm ? "W" + (++wn) : String(++n);
+      var label = s.warm ? "W" + (++wn) : String(++n), ls = s.warm ? null : lw[n - 1];
       var phW = s.warm ? BP.toDisp(s.w) : (it.sug ? BP.toDisp(it.sug) : (timed ? "0" : "—"));
       var phR = s.warm ? s.r : (lo || (cardio ? "20" : timed ? "45" : "8"));
-      return '<div class="setr ' + (s.warm ? "warm " : "") + (s.done ? "done " : "") + (s.pr ? "pr" : "") + '">' +
+      return '<div class="setr ' + (s.warm ? "warm " : "") + (s.done ? "done " : "") + (s.beat ? "beat " : "") + (s.pr ? "pr" : "") + '">' +
         '<span class="no">' + label + "</span>" +
         '<input inputmode="decimal" data-w="' + i + ":" + j + '" value="' + (s.w != null ? BP.toDisp(s.w) : "") + '" placeholder="' + phW + '" aria-label="Weight">' +
         '<input inputmode="numeric" data-r="' + i + ":" + j + '" value="' + (s.r != null ? s.r : "") + '" placeholder="' + phR + '" aria-label="Reps">' +
         '<button class="rpe ' + (s.rpe ? "set" : "") + '" data-rpe="' + i + ":" + j + '">' + (s.rpe || (s.warm ? "" : "–")) + "</button>" +
-        '<button class="ok" data-ok="' + i + ":" + j + '" aria-label="Log set">' + ic("check") + "</button></div>";
+        '<button class="ok" data-ok="' + i + ":" + j + '" aria-label="Log set">' + ic("check") + "</button></div>" + ghost(it, s, ls, lo);
     }).join("");
     h += '<button class="addset" data-addset="' + i + '">+ Add set</button></div></div>';
     return h;
+  }
+  function lastOf(id) { var h = BP.exHistory(id); return h[h.length - 1] || null; }
+  function fillWhy(it, e) { if (it.why === undefined && it.target && !it.target.presc) { var inf = BP.suggestInfo(e, it.target.reps, it.target.rpe); it.why = inf ? inf.why : ""; } return it.why || ""; }
+  /* Did set s beat last session's matching set? Heavier at similar reps, or more reps at the same weight. */
+  function beats(s, ls, lo) {
+    if (!ls || !(s.r > 0)) return false;
+    if (s.w > ls.w + 0.01 && s.r >= Math.min(ls.r, lo || ls.r)) return true;
+    return s.w >= ls.w - 0.01 && s.r > ls.r;
+  }
+  function beatTarget(it, ls, lo) {
+    if (it.sug && it.sug > ls.w + 0.01) return BP.fmtW(it.sug) + " × " + (Math.min(ls.r, lo || ls.r)) + "+";
+    return (ls.w > 0 ? BP.fmtW(ls.w) + " × " : "") + (ls.r + 1) + (ls.w > 0 ? "" : " reps");
+  }
+  function ghost(it, s, ls, lo) {
+    if (!ls || it.target.presc) return "";
+    var last = "Last " + (ls.w > 0 ? BP.fmtW(ls.w, true) + "×" : "") + ls.r;
+    if (s.done) return '<div class="ghost ' + (s.beat ? "win" : "") + '">' + last + (s.beat ? (s.w > ls.w + 0.01 && s.r < ls.r ? " · Heavier ✓" : " · Beat it ✓") : s.r >= ls.r && Math.abs(s.w - ls.w) < .01 ? " · Matched" : "") + (s.repPR ? " · Rep PR" : "") + "</div>";
+    return '<div class="ghost">' + last + ' · <b>Beat it: ' + beatTarget(it, ls, lo) + "</b></div>";
   }
   function ij(v) { var p = v.split(":"); return [+p[0], +p[1]]; }
   function bindWorkout() {
@@ -116,7 +137,7 @@
     var a = BP.S.active, it = a.items[p[0]], s = it.sets[p[1]], e = BP.ex(it.ex);
     var row = BP.$$(".exc")[p[0]].querySelectorAll(".setr")[p[1]];
     var wi = row.querySelector("[data-w]"), ri = row.querySelector("[data-r]");
-    if (s.done) { s.done = false; s.pr = false; BP.save(); BP.rerender(); return; }
+    if (s.done) { s.done = false; s.pr = false; s.beat = false; s.repPR = false; BP.save(); BP.rerender(); return; }
     // empty inputs take the placeholder (suggestion / target)
     if (wi.value === "" && wi.placeholder && !isNaN(parseFloat(wi.placeholder))) s.w = BP.toKg(wi.placeholder); else if (wi.value !== "") s.w = BP.toKg(wi.value);
     if (ri.value === "" && !isNaN(parseFloat(ri.placeholder))) s.r = parseFloat(ri.placeholder); else if (ri.value !== "") s.r = parseFloat(ri.value) || 0;
@@ -131,8 +152,20 @@
       a.items.forEach(function (x) { if (x.ex !== it.ex) return; x.sets.forEach(function (y) { if (y !== s && y.done && !y.warm && y.pr) best = Math.max(best, BP.e1rm(y.w, y.r)); }); });
       if (b > 0 && v > b + 0.01 && v > best + 0.01) { isPR = true; s.pr = true; }
     }
+    var isRep = false;
+    if (!s.warm && s.r > 0 && !BP.isTimed(e) && e.t !== "Cardio") {
+      var k = it.sets.filter(function (y) { return !y.warm; }).indexOf(s), lst = lastOf(it.ex);
+      s.beat = !!(lst && beats(s, lst.sets[k], parseInt(it.target.reps, 10)));
+      if (!isPR && s.w > 0) {
+        var prev = BP.bestRepsAt(it.ex, s.w);
+        it.sets.forEach(function (y) { if (y !== s && y.done && !y.warm && y.w >= s.w - 0.01 && y.r > prev) prev = y.r; });
+        if (prev > 0 && s.r > prev) { isRep = true; s.repPR = true; }
+      }
+    }
     BP.save();
     BP.rerender();
+    if (isRep) { BP.buzz([20, 40, 20]); BP.toast("Rep PR! Most reps ever at " + BP.fmtW(s.w) + "."); }
+    else if (s.beat && !isPR) BP.toast(lst && lst.sets[k] && s.w > lst.sets[k].w + 0.01 && s.r < lst.sets[k].r ? "Heavier than last time. That's progress." : "Beat last time. That's progress.");
     var after = function () {
       if (!s.warm && BP.S.settings.autoRest) {
         var LET = BP.ssLetters(a.items);
@@ -298,7 +331,18 @@
   }
   function finish() {
     var S = BP.S, a = S.active;
-    var items = a.items.map(function (it) { return { ex: it.ex, slot: it.slot, target: it.target, link: it.link, sets: it.sets.filter(function (s) { return s.done; }).map(function (s) { return { w: s.w || 0, r: s.r || 0, rpe: s.rpe || null, warm: !!s.warm, pr: !!s.pr }; }) }; }).filter(function (it) { return it.sets.length; });
+    var items = a.items.map(function (it) { return { ex: it.ex, slot: it.slot, target: it.target, link: it.link, sets: it.sets.filter(function (s) { return s.done; }).map(function (s) { var o = { w: s.w || 0, r: s.r || 0, rpe: s.rpe || null, warm: !!s.warm, pr: !!s.pr }; if (s.beat) o.beat = true; if (s.repPR) o.repPR = true; return o; }) }; }).filter(function (it) { return it.sets.length; });
+    var wins = [], beat = { n: 0, of: 0 };
+    items.forEach(function (it) {
+      var e = BP.ex(it.ex), last = lastOf(it.ex);
+      if (BP.isTimed(e) || e.t === "Cardio") return;
+      var work = it.sets.filter(function (x) { return !x.warm; });
+      if (last) work.forEach(function (x, k) { if (last.sets[k]) { beat.of++; if (x.beat) beat.n++; } });
+      var rp = work.filter(function (x) { return x.repPR; }).sort(function (a, b) { return b.w - a.w; })[0];
+      if (rp) wins.push({ ex: it.ex, type: "rep", text: rp.r + " reps at " + BP.fmtW(rp.w) });
+      var v = BP.volOf([it]), bv = BP.bestVolume(it.ex);
+      if (bv > 0 && v > bv) wins.push({ ex: it.ex, type: "volume", text: "Most volume ever: " + BP.fmtVol(v) + " " + BP.unit() });
+    });
     var prs = [];
     items.forEach(function (it) {
       var b = a.base[it.ex] || 0, best = null;
@@ -309,9 +353,9 @@
         if (b > 0) prs.push({ ex: it.ex, w: best.w, r: best.r, e1rm: best.e1rm, prev: b });
       }
     });
-    var sess = { id: a.id, date: a.date, start: a.start, end: Date.now(), title: a.title, planKey: a.planKey || null, dayIdx: a.dayIdx, week: a.week, weekName: a.weekName, routineId: a.routineId || null, items: items, volume: BP.volOf(items), prs: prs, note: a.note || "" };
+    var sess = { id: a.id, date: a.date, start: a.start, end: Date.now(), title: a.title, planKey: a.planKey || null, dayIdx: a.dayIdx, week: a.week, weekName: a.weekName, routineId: a.routineId || null, items: items, volume: BP.volOf(items), prs: prs, wins: wins, beat: beat, note: a.note || "" };
     var sets = 0; items.forEach(function (it) { it.sets.forEach(function (s) { if (!s.warm) sets++; }); });
-    sess.xp = 100 + sets * 10 + prs.length * 50; BP.addXp(sess.xp);
+    sess.xp = 100 + sets * 10 + prs.length * 50 + wins.length * 20 + beat.n * 5; BP.addXp(sess.xp);
     S.sessions.push(sess); S.active = null;
     sess.newBadges = BP.checkBadges ? BP.checkBadges() : [];
     stopRest(); unwake(); BP.save(true);
@@ -326,6 +370,8 @@
     var h = '<div class="screen no-nav"><div class="topbar"><button class="iconbtn" data-go="' + (fresh ? "/home" : "back") + '" data-fallback="/home">' + ic(fresh ? "x" : "back") + '</button><span class="eyebrow">' + BP.fmtDate(s.date, true) + '</span><button class="iconbtn" id="smDel" aria-label="Delete">' + ic("trash") + "</button></div>";
     h += '<div class="sum-hero">' + (fresh ? '<div class="eyebrow accent">Workout complete</div>' : "") + '<div class="d" style="margin-top:6px">' + esc(s.title) + "</div>" + (s.weekName ? '<div class="muted small" style="margin-top:6px">' + esc(s.weekName) + " week</div>" : "") + "</div>";
     h += '<div class="sum-grid"><div class="stat"><div class="v">' + BP.fmtDur(s.end - s.start) + '</div><div class="l">Duration</div></div><div class="stat"><div class="v">' + BP.fmtVol(s.volume) + '</div><div class="l">Volume (' + BP.unit() + ')</div></div><div class="stat"><div class="v">' + sets + '</div><div class="l">Working sets · ' + reps + ' reps</div></div><div class="stat"><div class="v">' + (s.prs || []).length + '</div><div class="l">PRs' + (s.xp ? " · +" + s.xp + " XP" : "") + "</div></div></div>";
+    if (s.beat && s.beat.of) h += '<div class="card" style="margin-bottom:12px"><div class="row between"><div><div class="eyebrow">Progressive overload</div><div style="font-weight:700;margin-top:4px">Beat last time on ' + s.beat.n + " of " + s.beat.of + ' sets</div></div><div class="mono" style="font-size:26px;font-weight:700;color:' + (s.beat.n ? "var(--good)" : "var(--muted)") + '">' + Math.round(s.beat.n / s.beat.of * 100) + '%</div></div><div class="wk-prog"><i style="width:' + Math.round(s.beat.n / s.beat.of * 100) + '%;background:var(--good)"></i></div></div>';
+    if (s.wins && s.wins.length) h += '<div class="card" style="margin-bottom:12px"><div class="eyebrow">Wins</div>' + s.wins.map(function (w) { return '<div class="row between" style="margin-top:8px"><b>' + esc(BP.ex(w.ex).n) + '</b><span class="small muted">' + (w.type === "rep" ? "Rep PR · " : "") + esc(w.text) + "</span></div>"; }).join("") + "</div>";
     if (s.prs && s.prs.length) h += '<div class="card ink" style="margin-bottom:12px"><div class="eyebrow" style="color:var(--amber)">New records</div>' + s.prs.map(function (p) { return '<div class="row between" style="margin-top:10px"><b>' + esc(BP.ex(p.ex).n) + '</b><span class="mono">' + BP.fmtW(p.w) + " × " + p.r + ' <span style="color:var(--amber)">+' + BP.fmtW(p.e1rm - p.prev, true) + "</span></span></div>"; }).join("") + "</div>";
     if (fresh && s.newBadges && s.newBadges.length) h += '<div class="card" style="margin-bottom:12px"><div class="eyebrow">Award unlocked</div>' + s.newBadges.map(function (b) { return '<div style="font-weight:700;margin-top:6px">' + esc(b.name) + ' <span class="muted small" style="font-weight:500">· ' + esc(b.desc) + "</span></div>"; }).join("") + "</div>";
     h += '<button class="btn" id="smShare">' + ic("share") + " Share card</button>";

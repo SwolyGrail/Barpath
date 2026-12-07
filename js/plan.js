@@ -172,16 +172,21 @@
     }
     // week strip
     var mon = BP.mondayOf(now);
-    h += '<div class="section-h"><h2>This week</h2><button data-go="/progress/calendar">Calendar</button></div><div class="weekstrip">';
+    h += '<div class="section-h"><h2>This week</h2>' + (plan ? '<button id="hmMove">Move a workout</button>' : '<button data-go="/progress/calendar">Calendar</button>') + '</div><div class="weekstrip">';
     for (var i = 0; i < 7; i++) {
       var d = BP.addDays(mon, i), ds = BP.ymd(d), done = BP.sessionOn(ds).length > 0, tr = plan && BP.dayIdxForDate(d) != null;
-      h += '<div class="wd ' + (done ? "done " : "") + (tr ? "train " : "") + (ds === BP.today() ? "today" : "") + '">' + BP.DOW[d.getDay()].charAt(0) + "<b>" + d.getDate() + '</b><span class="dot"></span></div>';
+      var moved = plan && plan.weekMaps && plan.weekMaps[BP.ymd(mon)] && tr && (plan.weekdays || []).indexOf(d.getDay()) < 0;
+      h += '<button class="wd ' + (done ? "done " : "") + (tr ? "train " : "") + (ds === BP.today() ? "today" : "") + '" data-wd="' + d.getDay() + '">' + (moved ? '<span class="mv"></span>' : "") + BP.DOW[d.getDay()].charAt(0) + "<b>" + d.getDate() + '</b><span class="dot"></span></button>';
     }
     h += "</div>";
     // stats
     var monthStart = new Date(now.getFullYear(), now.getMonth(), 1), monthN = S.sessions.filter(function (s) { return BP.parseYmd(s.date) >= monthStart; }).length;
     var wkVol = S.sessions.filter(function (s) { return BP.parseYmd(s.date) >= mon; }).reduce(function (t, s) { return t + (s.volume || 0); }, 0);
     h += '<div class="stats" style="margin-top:12px"><div class="stat"><div class="v">' + BP.weekStreak() + '</div><div class="l">Week streak</div></div><div class="stat"><div class="v">' + monthN + '</div><div class="l">Sessions this month</div></div><div class="stat"><div class="v">' + BP.fmtVol(wkVol) + '</div><div class="l">Volume this week (' + BP.unit() + ")</div></div></div>";
+    // weekly progressive-overload score
+    var wkS = S.sessions.filter(function (s) { return BP.parseYmd(s.date) >= mon && s.beat; }), bn = 0, bo = 0;
+    wkS.forEach(function (s) { bn += s.beat.n; bo += s.beat.of; });
+    if (bo) h += '<div class="card" style="margin-top:12px"><div class="row between"><div><div class="eyebrow">Getting better</div><div style="font-weight:700;margin-top:4px">Beat last time on ' + bn + " of " + bo + ' sets this week</div></div><div class="mono" style="font-size:24px;font-weight:700;color:var(--good)">' + Math.round(bn / bo * 100) + '%</div></div><div class="wk-prog"><i style="width:' + Math.round(bn / bo * 100) + '%;background:var(--good)"></i></div></div>';
     // PRs
     var prs = Object.keys(S.prs).map(function (k) { return { id: k, p: S.prs[k] }; }).sort(function (a, b) { return a.p.date < b.p.date ? 1 : -1; }).slice(0, 3);
     if (prs.length) {
@@ -189,6 +194,12 @@
         var e = BP.ex(x.id); return '<button class="li" data-go="/ex/' + x.id + '">' + BP.exIcon(e.ic) + '<div class="grow"><div class="t">' + esc(e.n) + '</div><div class="s">' + BP.fmtW(x.p.w) + " × " + x.p.r + " · " + BP.fmtDate(x.p.date) + '</div></div><div class="mono" style="text-align:right"><div style="font-weight:700">' + BP.fmtW(x.p.e1rm, true) + '</div><div class="small muted">e1RM</div></div></button>';
       }).join("") + "</div>";
     }
+    var prevAfter = BP.after;
+    BP.after = function () {
+      if (prevAfter) prevAfter();
+      if ($("#hmMove")) $("#hmMove").onclick = function () { BP.moveSheet(); };
+      BP.$$("[data-wd]").forEach(function (b) { b.onclick = function () { if (plan) BP.moveSheet(+b.getAttribute("data-wd")); }; });
+    };
     var recent = S.sessions.slice(-3).reverse();
     h += '<div class="section-h"><h2>Recent sessions</h2>' + (S.sessions.length ? '<button data-go="/progress/history">History</button>' : "") + "</div>";
     h += recent.length ? '<div class="list">' + recent.map(sessionRow).join("") + "</div>" : '<div class="empty">Your finished workouts will show up here.</div>';
@@ -218,19 +229,20 @@
   R.train = function () {
     var S = BP.S, plan = S.plan, h = '<div class="screen"><div class="topbar"><h1 class="d">Train</h1><button class="iconbtn" data-go="/settings">' + ic("gear") + "</button></div>";
     if (plan) {
-      var wk = BP.planWeek(), days = BP.planDays(), wds = (plan.weekdays || []).slice().sort(function (a, b) { return ((a + 6) % 7) - ((b + 6) % 7); });
+      var wk = BP.planWeek(), days = BP.planDays(), wm = BP.weekMap(new Date()), wds = [];
+      Object.keys(wm).forEach(function (d) { wds[wm[d]] = +d; });
       h += '<div class="card ink"><div class="eyebrow">Current plan</div><div class="d" style="font-size:26px;margin:8px 0 4px">' + esc(plan.type === "program" ? window.BP_GOALS[plan.goal].name : BP.planName()) + "</div>" + (plan.type === "program" ? '<div style="font-weight:700;margin-bottom:4px">' + esc(BP.splitName()) + "</div>" : "");
       if (plan.type === "program") {
         h += '<div class="small" style="color:#9097A6">' + window.BP_LEVELS[plan.level].name + " · Block " + wk.block + ", week " + (wk.wib + 1) + " of 4 · " + wk.week.name + " (RPE " + wk.week.rpe + ")</div>" +
           '<div class="blockbar">' + [0, 1, 2, 3].map(function (i) { return '<i class="' + (i < wk.wib ? "done" : i === wk.wib ? "on" : "") + '"></i>'; }).join("") + '</div><p class="small" style="color:#9097A6;margin:10px 0 0">' + esc(wk.week.note) + " Accessories rotate each block.</p>";
       }
-      h += '<div class="row" style="margin-top:14px"><button class="btn sm" id="trChange">Change plan</button><button class="btn sm secondary" id="trDays" style="background:#262A36;color:#F2F3F7;border-color:#262A36">Training days</button></div></div>';
+      h += '<div class="row" style="margin-top:14px"><button class="btn sm" id="trChange">Change plan</button><button class="btn sm secondary" id="trMove" style="background:#262A36;color:#F2F3F7;border-color:#262A36">Move a workout</button><button class="btn sm secondary" id="trDays" style="background:#262A36;color:#F2F3F7;border-color:#262A36">Days</button></div></div>';
       h += '<div class="section-h"><h2>This week</h2></div><div class="list">' + days.map(function (d, i) {
         var bd = BP.buildDay(i);
         return '<div class="card flat"><button class="row between" style="width:100%;text-align:left" data-go="/day/' + i + '"><div><div class="eyebrow">' + (wds[i] != null ? BP.DOW[wds[i]] : "Day " + (i + 1)) + '</div><div style="font-weight:750;font-size:17px">' + esc(d.name) + "</div></div>" + ic("chev", "chev") + '</button><div style="margin-top:8px">' +
           bd.items.map(function (it) { return '<div class="exline"><span>' + esc(BP.ex(it.ex).n) + '</span><span class="r">' + (it.target.presc ? "cardio" : it.target.sets + "×" + esc(it.target.reps)) + "</span></div>"; }).join("") + "</div></div>";
       }).join("") + "</div>";
-      BP.after = function () { $("#trChange").onclick = changePlanSheet; $("#trDays").onclick = daysSheet; };
+      BP.after = function () { $("#trChange").onclick = changePlanSheet; $("#trDays").onclick = daysSheet; $("#trMove").onclick = function () { BP.moveSheet(); }; };
     } else {
       h += '<div class="card"><div class="d" style="font-size:24px">No plan yet</div><p class="muted small">Pick a periodized program or use one of your routines.</p><button class="btn" id="trChange">Choose a program</button></div>';
       BP.after = function () { $("#trChange").onclick = changePlanSheet; };
@@ -277,6 +289,37 @@
     BP.S.plan = { type: "routine", id: id, startedAt: new Date().toISOString(), weekOffset: 0, weekdays: wd, swaps: {} };
     BP.save(); BP.closeSheet(); BP.go("/train"); BP.rerender(); BP.toast(r.name + " is now your plan.");
   };
+  /* Move a workout to another day: just this week, or every week */
+  BP.moveSheet = function (preFrom) {
+    var plan = BP.S.plan, mon = BP.mondayOf(new Date()), today = new Date(); today.setHours(0, 0, 0, 0);
+    var st = { from: null, to: null };
+    var wm = BP.weekMap(new Date()), days = BP.planDays();
+    var dateOf = function (dow) { return BP.addDays(mon, (dow + 6) % 7); };
+    var doneOn = function (dow) { return BP.sessionOn(BP.ymd(dateOf(dow))).length > 0; };
+    if (preFrom != null && wm[preFrom] != null && !doneOn(preFrom)) st.from = preFrom;
+    function draw() {
+      var old = $("#sheet"), y = old ? old.scrollTop : 0, h;
+      var order = [1, 2, 3, 4, 5, 6, 0];
+      if (st.from == null) {
+        h = '<h3 class="d">Move a workout</h3><p class="sub">Pick the workout you need to move.</p><div class="list">' + order.filter(function (d) { return wm[d] != null; }).map(function (d) {
+          var dn = doneOn(d), past = dateOf(d) < today;
+          return '<button class="li" data-from="' + d + '" ' + (dn ? "disabled style=\"opacity:.45\"" : "") + '><div class="ico mono" style="font-weight:700;font-size:13px">' + BP.DOW[d] + '</div><div class="grow"><div class="t">' + esc(days[wm[d]].name) + '</div><div class="s">' + (dn ? "Done" : past ? "Missed. Make it up on another day" : BP.fmtDate(dateOf(d))) + "</div></div>" + ic("chev", "chev") + "</button>";
+        }).join("") + "</div>";
+      } else {
+        h = '<div class="eyebrow">Move ' + esc(days[wm[st.from]].name) + " from " + BP.DOW[st.from] + '</div><h3 class="d">To which day?</h3><p class="sub">If that day already has a workout, the two swap.</p><div class="dow">' +
+          order.map(function (d) { var past = dateOf(d) < today, has = wm[d] != null && d !== st.from; return '<button data-to="' + d + '" class="' + (st.to === d ? "on" : "") + '" ' + (d === st.from ? "disabled style=\"opacity:.35\"" : "") + '>' + BP.DOW[d].charAt(0) + (has ? '<span style="display:block;width:5px;height:5px;border-radius:50%;background:' + (st.to === d ? "var(--bg)" : "var(--ink)") + ';margin:3px auto 0"></span>' : "") + "</button>"; }).join("") + "</div>" +
+          (st.to != null ? '<div class="choices" style="margin-top:16px"><button class="choice" id="mvOnce"><div class="grow"><div class="t">Just this week</div><div class="s">' + BP.DOW[st.from] + " → " + BP.DOW[st.to] + (dateOf(st.to) < today ? " (counts as a make-up)" : "") + ". Next week goes back to normal.</div></div>" + ic("chev", "chev") + '</button><button class="choice" id="mvAll"><div class="grow"><div class="t">Every week</div><div class="s">Change your schedule from now on.</div></div>' + ic("chev", "chev") + "</button></div>" : "") +
+          '<button class="btn ghost" id="mvBack" style="margin-top:8px">Pick a different workout</button>';
+      }
+      var sh = BP.sheet(h); sh.scrollTop = y;
+      BP.$$("[data-from]", sh).forEach(function (b) { b.onclick = function () { if (b.disabled) return; st.from = +b.getAttribute("data-from"); draw(); }; });
+      BP.$$("[data-to]", sh).forEach(function (b) { b.onclick = function () { st.to = +b.getAttribute("data-to"); draw(); }; });
+      var go = function (once) { var name = days[wm[st.from]].name; BP.moveDay(st.from, st.to, once); BP.save(); BP.closeSheet(); BP.rerender(); BP.toast(name + " moved to " + BP.DOW[st.to] + (once ? " this week." : " every week.")); };
+      if ($("#mvOnce", sh)) { $("#mvOnce", sh).onclick = function () { go(true); }; $("#mvAll", sh).onclick = function () { go(false); }; }
+      if ($("#mvBack", sh)) $("#mvBack", sh).onclick = function () { st.from = null; st.to = null; draw(); };
+    }
+    draw();
+  };
   function daysSheet() {
     var plan = BP.S.plan, n = BP.planDays().length, sel = (plan.weekdays || []).slice();
     function draw() {
@@ -284,7 +327,7 @@
         [1, 2, 3, 4, 5, 6, 0].map(function (d) { return '<button data-d="' + d + '" class="' + (sel.indexOf(d) >= 0 ? "on" : "") + '">' + BP.DOW[d].charAt(0) + "</button>"; }).join("") +
         '</div><button class="btn" style="margin-top:18px" id="dsOk" ' + (sel.length === n ? "" : "disabled") + ">Save days</button>");
       BP.$$("[data-d]", sh).forEach(function (b) { b.onclick = function () { var d = +b.getAttribute("data-d"), i = sel.indexOf(d); if (i >= 0) sel.splice(i, 1); else if (sel.length < n) sel.push(d); else { sel.shift(); sel.push(d); } draw(); }; });
-      $("#dsOk", sh).onclick = function () { plan.weekdays = sel.slice(); BP.save(); BP.closeSheet(); BP.rerender(); };
+      $("#dsOk", sh).onclick = function () { plan.weekdays = sel.slice(); delete plan.dayAt; plan.weekMaps = {}; BP.save(); BP.closeSheet(); BP.rerender(); };
     }
     draw();
   }
@@ -491,6 +534,7 @@
       stp("restAcc", "Rest for accessories", "Isolation and smaller lifts", BP.fmtClock(st.restAcc)) +
       sw("askRPE", "Ask for RPE", "Rate each set's effort, 6–10") +
       sw("warmups", "Warm-up sets", "Added automatically before heavy barbell lifts") +
+      sw("smallPlates", "Small plates", "Smaller jumps: " + (st.unit === "lb" ? "2.5 lb" : "1.25 kg") + " steps, so upper-body lifts keep moving") +
       sw("haptics", "Haptics", "Vibrate on sets, timers and PRs") + "</div>";
     if (plan && plan.type === "program") {
       var wk = BP.planWeek();

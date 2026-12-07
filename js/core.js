@@ -3,7 +3,7 @@
   "use strict";
   var BP = window.BP = {};
   var KEY = "barpath:v2", OLD = "barpath:v1";
-  BP.VERSION = "2.1.0";
+  BP.VERSION = "2.2.0";
 
   /* ---------- helpers ---------- */
   var $ = BP.$ = function (s, r) { return (r || document).querySelector(s); };
@@ -220,7 +220,7 @@
   BP.toKg = function (v) { v = parseFloat(v); if (isNaN(v)) return null; return BP.S.settings.unit === "lb" ? v * 0.453592 : v; };
   BP.fmtW = function (kg, noUnit) { if (!(kg > 0)) return noUnit ? "0" : "—"; var v = BP.toDisp(kg); return (v % 1 ? v.toFixed(1) : v) + (noUnit ? "" : " " + BP.unit()); };
   BP.fmtVol = function (kg) { var v = BP.toDisp(kg) || 0; return v >= 10000 ? (Math.round(v / 100) / 10) + "k" : Math.round(v).toLocaleString(); };
-  BP.step = function () { return BP.S.settings.unit === "lb" ? 5 : 2.5; };
+  BP.step = function () { var sm = BP.S.settings.smallPlates; return BP.S.settings.unit === "lb" ? (sm ? 2.5 : 5) : (sm ? 1.25 : 2.5); };
   BP.roundLoad = function (kg, e) {
     var st = BP.step(); if (e && (e.e === "Dumbbell" || e.e === "Kettlebell")) st = BP.S.settings.unit === "lb" ? 5 : 2;
     var d = BP.toDisp(kg); return BP.toKg(Math.round(d / st) * st);
@@ -251,28 +251,41 @@
   };
   BP.RPE_TXT = { 6: "Easy. 4+ reps left in the tank.", 6.5: "3–4 reps left.", 7: "Could do 3 more reps.", 7.5: "2–3 reps left.", 8: "Could do 2 more reps.", 8.5: "1–2 reps left.", 9: "Could do 1 more rep.", 9.5: "Maybe 1 more with perfect form.", 10: "Max effort. Nothing left." };
 
-  /* Suggest a working load (kg) for exercise e at reps range string + target RPE */
-  BP.suggest = function (e, reps, rpe) {
+  /* Suggest a working load (kg) + a plain-language reason. Double progression, adjusted by RPE. */
+  BP.suggestInfo = function (e, reps, rpe) {
     if (BP.isTimed(e) || e.t === "Cardio") return null;
     var hi = parseInt(String(reps).split(/[–-]/).pop(), 10) || parseInt(reps, 10) || 8, lo = parseInt(reps, 10) || hi;
     var hist = BP.exHistory(e.id), last = hist[hist.length - 1];
-    if (BP.isBW(e) && !(last && last.top && last.top.w > 0)) return null;
-    var rir = 10 - (rpe || 8);
+    if (BP.isBW(e) && !(last && last.top && last.top.w > 0)) {
+      if (last && last.top) return { w: null, why: "Last time: " + last.sets.map(function (x) { return x.r; }).join(", ") + " reps. Add 1 rep to a set.", last: last };
+      return null;
+    }
+    var rir = 10 - (rpe || 8), U = BP.S.settings.unit === "lb" ? 0.453592 : 1;
     if (last && last.top && last.top.w > 0) {
-      // double progression on top of last session; adjust with RPE when logged
-      var t = last.top, lastRpe = t.rpe || rpe || 8;
+      var t = last.top, lastRpe = t.rpe || null, rr = lastRpe || rpe || 8;
       var hitTop = last.sets.every(function (x) { return x.r >= hi; });
-      var w = t.w;
-      if (hitTop && lastRpe <= (rpe || 8)) w = t.w + (BP.isLower(e) ? 2 : 1) * BP.step() * (BP.S.settings.unit === "lb" ? 0.453592 : 1);
-      else if (lastRpe >= 9.5 && t.r < lo) w = t.w * 0.95;
-      // different rep target than last time: re-derive from e1rm
-      if (t.r && (t.r > hi + 3 || t.r < lo - 3)) w = e1rm(t.w, t.r) / (1 + (lo + rir) / 30);
-      return BP.roundLoad(w, e);
+      var w = t.w, why;
+      var lastTxt = BP.fmtW(t.w) + " × " + t.r + (lastRpe ? " @ RPE " + lastRpe : "");
+      if (t.r && (t.r > hi + 3 || t.r < lo - 3)) { w = e1rm(t.w, t.r) / (1 + (lo + rir) / 30); why = "New rep range. Weight worked out from your best set (" + lastTxt + ")."; }
+      else if (hitTop && rr <= (rpe || 8)) {
+        var inc = (BP.isLower(e) ? 2 : 1) * BP.step() * U;
+        if (e.e === "Dumbbell" || e.e === "Kettlebell") inc = BP.S.settings.unit === "lb" ? 5 * U : 2;
+        w = t.w + inc; why = "You hit every rep last time (" + lastTxt + "). Time to add " + BP.fmtW(BP.roundLoad(w, e) - t.w) + ".";
+      }
+      else if (rr >= 9.5 && t.r < lo) { w = t.w * 0.95; why = "Last time was a grind (" + lastTxt + "). A little lighter to rebuild clean reps."; }
+      else { why = "Same weight as last time (" + lastTxt + "). Beat it by 1 rep on any set."; }
+      return { w: BP.roundLoad(w, e), why: why, last: last };
     }
     var est = BP.bestE1rm(e.id);
-    if (est > 0) return BP.roundLoad(est / (1 + (lo + rir) / 30), e);
+    if (est > 0) return { w: BP.roundLoad(est / (1 + (lo + rir) / 30), e), why: "Based on your starting estimate. Adjust if it feels off.", last: null };
     return null;
   };
+  BP.suggest = function (e, reps, rpe) { var i = BP.suggestInfo(e, reps, rpe); return i ? i.w : null; };
+  /* Most reps ever at or above a weight (working sets) */
+  BP.bestRepsAt = function (id, kg) {
+    var best = 0; BP.exHistory(id).forEach(function (h) { h.sets.forEach(function (x) { if (x.w >= kg - 0.01 && x.r > best) best = x.r; }); }); return best;
+  };
+  BP.bestVolume = function (id) { var b = 0; BP.exHistory(id).forEach(function (h) { if (h.vol > b) b = h.vol; }); return b;  };
   BP.warmups = function (workKg, e) {
     var bar = BP.S.settings.bar || 20;
     if (!(workKg > bar + 15) || e.e !== "Barbell" && e.e !== "Trap Bar" && e.e !== "Smith Machine") return [];
@@ -282,7 +295,7 @@
   };
   BP.platesFor = function (kg) {
     var lb = BP.S.settings.unit === "lb", total = BP.toDisp(kg), bar = BP.toDisp(BP.S.settings.bar || 20);
-    var avail = lb ? [45, 35, 25, 10, 5, 2.5] : [25, 20, 15, 10, 5, 2.5, 1.25];
+    var avail = lb ? [45, 35, 25, 10, 5, 2.5, 1.25] : [25, 20, 15, 10, 5, 2.5, 1.25, 0.5];
     var side = (total - bar) / 2, out = [];
     if (side <= 0) return { side: [], bar: bar, rest: 0 };
     avail.forEach(function (p) { while (side >= p - 1e-6) { out.push(p); side -= p; } });
@@ -337,12 +350,36 @@
     }
     return { name: day.name, focus: day.focus || "", items: items, week: wk };
   };
-  /* Which plan day falls on a date (null = rest day). Uses weekdays order. */
-  BP.dayIdxForDate = function (date, plan) {
-    plan = plan || BP.S.plan; if (!plan) return null;
+  /* Weekday → plan day for the week containing `date`. One-off moves: plan.weekMaps[mondayYmd]; permanent: plan.dayAt. */
+  BP.weekMap = function (date, plan) {
+    plan = plan || BP.S.plan; var map = {}; if (!plan) return map;
     var wd = (plan.weekdays || []).slice().sort(function (a, b) { return ((a + 6) % 7) - ((b + 6) % 7); });
-    var i = wd.indexOf(date.getDay()); if (i < 0) return null;
-    var n = BP.planDays(plan).length; return n ? i % n : null;
+    var n = BP.planDays(plan).length; if (!n) return map;
+    if (plan.dayAt && Object.keys(plan.dayAt).every(function (k) { return plan.dayAt[k] < n; })) Object.keys(plan.dayAt).forEach(function (k) { map[k] = plan.dayAt[k]; });
+    else wd.forEach(function (d, i) { map[d] = i % n; });
+    var wk = (plan.weekMaps || {})[ymd(mondayOf(date || new Date()))];
+    if (wk && Object.keys(wk).every(function (k) { return wk[k] < n; })) { map = {}; Object.keys(wk).forEach(function (k) { map[k] = wk[k]; }); }
+    return map;
+  };
+  BP.dayIdxForDate = function (date, plan) { var v = BP.weekMap(date, plan)[date.getDay()]; return v == null ? null : v; };
+  /* Move a workout. once=true → just this week; else change the weekly schedule. Swaps if the target day has a workout. */
+  BP.moveDay = function (fromDow, toDow, once, date) {
+    var plan = BP.S.plan; if (!plan || fromDow === toDow) return;
+    if (once) {
+      var k = ymd(mondayOf(date || new Date())), m = BP.weekMap(date || new Date(), plan), x0 = m[fromDow], y0 = m[toDow];
+      if (x0 == null) return;
+      delete m[fromDow]; m[toDow] = x0; if (y0 != null) m[fromDow] = y0;
+      plan.weekMaps = plan.weekMaps || {};
+      Object.keys(plan.weekMaps).forEach(function (w) { if (w < ymd(BP.addDays(mondayOf(new Date()), -14))) delete plan.weekMaps[w]; });
+      plan.weekMaps[k] = m;
+    } else {
+      var dayAt = BP.weekMap(new Date(), Object.assign({}, plan, { weekMaps: {} })), x = dayAt[fromDow], y = dayAt[toDow];
+      if (x == null) return;
+      delete dayAt[fromDow]; dayAt[toDow] = x; if (y != null) dayAt[fromDow] = y;
+      plan.dayAt = dayAt; plan.weekdays = Object.keys(dayAt).map(Number);
+      var ck = ymd(mondayOf(new Date())), cw = (plan.weekMaps || {})[ck];
+      if (cw && cw[fromDow] != null) { var p0 = cw[fromDow], q0 = cw[toDow]; delete cw[fromDow]; cw[toDow] = p0; if (q0 != null) cw[fromDow] = q0; }
+    }
   };
   BP.sessionOn = function (d) { var s = typeof d === "string" ? d : ymd(d); return BP.S.sessions.filter(function (x) { return x.date === s; }); };
   /* Next day to train: first plan day this week not yet done; fallback today's scheduled day */
