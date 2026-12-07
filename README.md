@@ -1,47 +1,45 @@
 # Barpath
 
-**Attack the Bar. Own the Path.**
+**Train with a plan. Lift with intent.**
 
-Barpath is a premium, installable workout tracker that runs entirely in your browser — no account, no backend, no internet required after the first load. All your data lives on your device.
+Barpath is an installable workout tracker that runs entirely in your browser. No account, no backend, and no internet needed after the first load. Your data stays on your device.
 
-- 12 periodized programs (Powerbuilding, Hypertrophy, Powerlifting, Cardio/Endurance × 3/4/5 days)
-- Automatic block/week periodization (Volume → Build → Peak → Deload)
-- Workout logging with weights, reps, notes, exercise swaps and PR tracking
-- XP, levels, badges, streaks, streak freezes, daily steps and weekly challenges
-- Rest timer, confetti wins, print-friendly workouts
-- Works offline and installs to your home screen (iOS Safari + Android Chrome)
+## What's in 2.0
+
+- **Plans:** 12 periodized programs (Powerbuilding, Hypertrophy, Powerlifting, Cardio/Endurance × 3/4/5 days) in 4-week blocks (Volume → Build → Peak → Deload). Accessories rotate each block. Beginner, Intermediate and Expert volume.
+- **Your own routines:** build multi-day routines or single workouts, with supersets, and use one as your plan.
+- **Library:** 181 exercises with equipment-specific illustrated icons and form cues, plus custom exercises.
+- **Lift mode:** dark workout screen, weight suggestions from your last session and RPE, automatic warm-up sets, plate math, auto rest timer, screen wake lock, RPE per set and automatic PRs (Epley e1RM).
+- **Swaps:** 3 same-muscle suggestions or browse the library, then keep it "just for today" or "for future workouts".
+- **After the workout:** summary, XP and awards, and a shareable image card.
+- **Progress:** strength trends, weekly volume and sets per muscle, calendar heatmap, bodyweight and measurements, awards, history.
+- **Data:** export and import JSON backups. Barpath 1.x data migrates automatically.
+
+## Files
+
+```
+index.html        app shell
+styles.css        Plan (light) and Lift (dark) themes
+exercises.js      exercise library + form cues
+programs.js       program templates
+js/core.js        state, storage, migration, program engine, router
+js/plan.js        onboarding, home, train, library, builder, settings
+js/lift.js        workout, swaps, rest timer, PRs, summary, share card
+js/progress.js    charts, progress tabs, awards
+exercise-icons/   recolorable SVG exercise icons
+fonts/            Archivo, Geist, Geist Mono (self-hosted)
+icons/            app icons
+service-worker.js offline cache (bump CACHE on each release)
+```
 
 ## Run locally
-
-It's plain static files. From this folder:
 
 ```bash
 python3 -m http.server 8000
 ```
 
-Then open `http://localhost:8000`.
+Open `http://localhost:8000`.
 
-## Deploy to GitHub Pages
+## Deploy
 
-1. Create a new GitHub repository (e.g. `barpath`).
-2. Upload **all files in this folder to the repository root** — keep it flat (`index.html` must sit at the top level, with the `icons/` folder beside it). Don't nest everything inside a subfolder.
-3. In the repo, go to **Settings → Pages**.
-4. Under **Build and deployment → Source**, choose **Deploy from a branch**.
-5. Pick the **main** branch and the **/(root)** folder, then **Save**.
-6. Wait ~1 minute. Your app will be live at `https://<your-username>.github.io/barpath/`.
-
-Open that URL on your phone and use **Add to Home Screen** (iOS) or **Install app** (Android) to install it.
-
-## Files
-
-```
-index.html          app shell
-styles.css          design system
-data.js             programs + content
-app.js              all app logic
-manifest.json       PWA manifest
-service-worker.js   offline cache
-logo.svg            logo
-favicon-32.png      favicon
-icons/              app icons (192/512 + maskable, apple-touch)
-```
+GitHub Pages: Settings → Pages → Deploy from a branch → `main` / root. Keep the files flat at the repo root. When you ship a change, bump `CACHE` in `service-worker.js` and the `?v=` query strings in `index.html` so installed apps show the update banner.
