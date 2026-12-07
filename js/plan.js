@@ -170,6 +170,7 @@
       h += '<div class="card ink hero"><div class="eyebrow">No active plan</div><div class="d">Pick a plan</div><div class="small" style="color:#9097A6">Choose a program, build a routine, or just log a quick session.</div><div class="stack" style="margin-top:18px"><button class="btn" data-go="/train">Choose a plan</button><button class="btn secondary" id="hmQuick" style="background:#262A36;color:#F2F3F7;border-color:#262A36">Quick workout</button></div></div>';
       BP.after = function () { $("#hmQuick").onclick = function () { BP.startWorkout({ empty: true }); }; };
     }
+    h += BP.homeCards ? BP.homeCards() : "";
     // week strip
     var mon = BP.mondayOf(now);
     h += '<div class="section-h"><h2>This week</h2>' + (plan ? '<button id="hmMove">Move a workout</button>' : '<button data-go="/progress/calendar">Calendar</button>') + '</div><div class="weekstrip">';
@@ -182,11 +183,12 @@
     // stats
     var monthStart = new Date(now.getFullYear(), now.getMonth(), 1), monthN = S.sessions.filter(function (s) { return BP.parseYmd(s.date) >= monthStart; }).length;
     var wkVol = S.sessions.filter(function (s) { return BP.parseYmd(s.date) >= mon; }).reduce(function (t, s) { return t + (s.volume || 0); }, 0);
-    h += '<div class="stats" style="margin-top:12px"><div class="stat"><div class="v">' + BP.weekStreak() + '</div><div class="l">Week streak</div></div><div class="stat"><div class="v">' + monthN + '</div><div class="l">Sessions this month</div></div><div class="stat"><div class="v">' + BP.fmtVol(wkVol) + '</div><div class="l">Volume this week (' + BP.unit() + ")</div></div></div>";
+    h += '<div class="stats" style="margin-top:12px">' + BP.weekRing() + BP.streakStat() + '<div class="stat"><div class="v">' + BP.fmtVol(wkVol) + '</div><div class="l">Volume this week (' + BP.unit() + ")</div></div></div>";
     // weekly progressive-overload score
     var wkS = S.sessions.filter(function (s) { return BP.parseYmd(s.date) >= mon && s.beat; }), bn = 0, bo = 0;
     wkS.forEach(function (s) { bn += s.beat.n; bo += s.beat.of; });
     if (bo) h += '<div class="card" style="margin-top:12px"><div class="row between"><div><div class="eyebrow">Getting better</div><div style="font-weight:700;margin-top:4px">Beat last time on ' + bn + " of " + bo + ' sets this week</div></div><div class="mono" style="font-size:24px;font-weight:700;color:var(--good)">' + Math.round(bn / bo * 100) + '%</div></div><div class="wk-prog"><i style="width:' + Math.round(bn / bo * 100) + '%;background:var(--good)"></i></div></div>';
+    h += BP.homeGoals ? BP.homeGoals() : "";
     // PRs
     var prs = Object.keys(S.prs).map(function (k) { return { id: k, p: S.prs[k] }; }).sort(function (a, b) { return a.p.date < b.p.date ? 1 : -1; }).slice(0, 3);
     if (prs.length) {
@@ -197,6 +199,8 @@
     var prevAfter = BP.after;
     BP.after = function () {
       if (prevAfter) prevAfter();
+      if (BP.bindHome) BP.bindHome();
+      if (BP.updateBadge) BP.updateBadge();
       if ($("#hmMove")) $("#hmMove").onclick = function () { BP.moveSheet(); };
       BP.$$("[data-wd]").forEach(function (b) { b.onclick = function () { if (plan) BP.moveSheet(+b.getAttribute("data-wd")); }; });
     };
@@ -396,6 +400,12 @@
       h += '<div class="stats" style="margin-top:12px;grid-template-columns:1fr 1fr"><div class="stat"><div class="v">' + (pr ? BP.fmtW(pr.e1rm, true) : "—") + '</div><div class="l">Best e1RM (' + BP.unit() + ')</div></div><div class="stat"><div class="v">' + (pr ? BP.fmtW(pr.w, true) + "×" + pr.r : "—") + '</div><div class="l">PR set' + (pr ? " · " + BP.fmtDate(pr.date) : "") + "</div></div></div>";
       if (hist.length > 1) h += '<div class="card flat" style="margin-top:12px"><div class="eyebrow">Estimated 1RM</div>' + BP.lineChart(hist.slice(-20).map(function (x) { return { x: x.date, y: BP.toDisp(x.e1rm) }; })) + "</div>";
     }
+    if (!BP.isTimed(e) && e.t !== "Cardio") {
+      var eg = (BP.S.goals || []).filter(function (g) { return g.ex === id; })[0];
+      h += '<div class="section-h"><h2>Goal</h2>' + (eg ? "" : '<button id="exGoal">+ Set a goal</button>') + "</div>" + (eg ? '<div class="list">' + BP.goalRow(eg) + "</div>" : '<p class="small muted" style="margin:0">Set a target and Barpath shows the weekly pace to get there.</p>');
+      var stl = BP.stallOf(id); if (stl) h += '<div class="card flat" style="margin-top:12px;border-color:var(--amber)"><b>Stalled for 3 sessions</b><div class="small muted">Best recent ' + BP.fmtW(stl.recent) + " vs " + BP.fmtW(stl.best) + " before. Next workout will offer a fix.</div></div>";
+      var prevA = BP.after; BP.after = function () { if (prevA) prevA(); if ($("#exGoal")) $("#exGoal").onclick = function () { BP.goalSheet(id); }; BP.$$("[data-goal-edit]").forEach(function (b) { b.onclick = function () { BP.goalSheet(null, b.getAttribute("data-goal-edit")); }; }); };
+    }
     if (cues.length) h += '<div class="section-h"><h2>Form cues</h2></div><div class="card flat"><ol class="cues">' + cues.map(function (c) { return "<li>" + esc(c) + "</li>"; }).join("") + "</ol></div>";
     h += '<div class="section-h"><h2>History</h2></div>';
     h += hist.length ? '<div class="list">' + hist.slice(-8).reverse().map(function (x) {
@@ -534,6 +544,7 @@
       stp("restAcc", "Rest for accessories", "Isolation and smaller lifts", BP.fmtClock(st.restAcc)) +
       sw("askRPE", "Ask for RPE", "Rate each set's effort, 6–10") +
       sw("warmups", "Warm-up sets", "Added automatically before heavy barbell lifts") +
+      sw("checkin", "Pre-workout check-in", "Sleep, energy, soreness. Eases targets on rough days") +
       sw("smallPlates", "Small plates", "Smaller jumps: " + (st.unit === "lb" ? "2.5 lb" : "1.25 kg") + " steps, so upper-body lifts keep moving") +
       sw("haptics", "Haptics", "Vibrate on sets, timers and PRs") + "</div>";
     if (plan && plan.type === "program") {
@@ -542,6 +553,10 @@
         '<div class="setting"><div class="grow"><div class="t">Level</div></div><div class="seg" style="width:180px">' + ["B", "I", "E"].map(function (l) { return '<button data-plv="' + l + '" class="' + (plan.level === l ? "on" : "") + '">' + l + "</button>"; }).join("") + "</div></div>" +
         '<div class="setting"><div class="grow"><div class="t">Saved swaps</div><div class="s">' + Object.keys(plan.swaps || {}).length + ' exercises replaced for this plan</div></div><button class="btn sm secondary" id="stSwaps">Reset</button></div></div>';
     }
+    h += '<div class="section-h"><h2>Habits</h2></div><div class="card flat">' +
+      '<div class="setting"><div class="grow"><div class="t">Workout reminders</div><div class="s">Adds your training days to Calendar with alerts</div></div><button class="btn sm secondary" id="stRem">' + ic("calendar") + '</button></div>' +
+      '<div class="setting"><div class="grow"><div class="t">Lift goals</div><div class="s">' + ((S.goals || []).filter(function (g) { return !g.achieved; }).length || "No") + ' active goals</div></div><button class="btn sm secondary" data-go="/progress/goals">' + ic("target") + "</button></div>" +
+      (BP.isStandalone && !BP.isStandalone() ? '<div class="setting"><div class="grow"><div class="t">Install the app</div><div class="s">' + (/iPhone|iPad/.test(navigator.userAgent) ? "Share → Add to Home Screen" : "Use your browser menu → Install app") + "</div></div></div>" : "") + "</div>";
     h += '<div class="section-h"><h2>Data</h2></div><div class="card flat">' +
       '<div class="setting"><div class="grow"><div class="t">Export backup</div><div class="s">Download all your data as a JSON file</div></div><button class="btn sm secondary" id="stExp">' + ic("download") + '</button></div>' +
       '<div class="setting"><div class="grow"><div class="t">Import backup</div><div class="s">Barpath 1.x and 2.x files work</div></div><button class="btn sm secondary" id="stImp">' + ic("upload") + '</button><input type="file" id="stFile" accept="application/json,.json" class="hidden"></div>' +
@@ -566,6 +581,7 @@
         $("#stSwaps").onclick = function () { plan.swaps = {}; BP.save(); BP.rerender(); BP.toast("Swaps cleared. The original exercises are back."); };
       }
       $("#stExp").onclick = BP.exportData;
+      $("#stRem").onclick = function () { BP.reminderSheet(); };
       $("#stImp").onclick = function () { $("#stFile").click(); };
       $("#stFile").onchange = function () { if (this.files[0]) BP.importFile(this.files[0]); };
       $("#stReset").onclick = function () { BP.confirm("Erase everything?", "This deletes your plan, history and PRs from this device. Export a backup first if you might want it.", "Erase all data", function () { localStorage.removeItem("barpath:v2"); localStorage.removeItem("barpath:v1"); BP.load(); BP.go("/welcome", true); BP.render(); }, true); };

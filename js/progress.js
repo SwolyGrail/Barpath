@@ -60,7 +60,7 @@
   };
 
   /* ---------- screen ---------- */
-  var TABS = [["strength", "Strength"], ["volume", "Volume"], ["calendar", "Calendar"], ["body", "Body"], ["awards", "Awards"], ["history", "History"]];
+  var TABS = [["strength", "Strength"], ["goals", "Goals"], ["volume", "Volume"], ["calendar", "Calendar"], ["body", "Body"], ["awards", "Awards"], ["history", "History"]];
   var sel = { lift: null, range: 12 };
   R.progress = function (tab) {
     tab = tab || "strength";
@@ -154,10 +154,19 @@
     var S = BP.S, lv = BP.level(S.game.xp || 0), c = counts(), got = S.game.badges, pct = lv.into / lv.need;
     var r = 32, circ = 2 * Math.PI * r;
     var h = '<div class="card ink"><div class="row" style="gap:16px"><svg class="lvl-ring" viewBox="0 0 76 76"><circle cx="38" cy="38" r="' + r + '" fill="none" stroke="#262A36" stroke-width="7"/><circle cx="38" cy="38" r="' + r + '" fill="none" stroke="#FF4D2E" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + circ + '" stroke-dashoffset="' + circ * (1 - pct) + '" transform="rotate(-90 38 38)"/><text x="38" y="45" text-anchor="middle" font-family="Archivo" font-weight="900" font-size="22" fill="#F2F3F7">' + lv.lvl + '</text></svg><div><div class="eyebrow">Level ' + lv.lvl + '</div><div class="mono" style="font-size:24px;font-weight:700">' + (S.game.xp || 0).toLocaleString() + ' XP</div><div class="small" style="color:#9097A6">' + (lv.need - lv.into) + " XP to level " + (lv.lvl + 1) + "</div></div></div></div>";
-    h += '<div class="stats" style="margin-top:12px"><div class="stat"><div class="v">' + c.n + '</div><div class="l">Workouts</div></div><div class="stat"><div class="v">' + c.prs + '</div><div class="l">PRs</div></div><div class="stat"><div class="v">' + c.streak + '</div><div class="l">Week streak</div></div></div>';
+    h += '<div class="stats" style="margin-top:12px"><div class="stat"><div class="v">' + c.n + '</div><div class="l">Workouts</div></div><div class="stat"><div class="v">' + c.prs + '</div><div class="l">PRs</div></div><div class="stat"><div class="v">' + c.streak + '</div><div class="l">Week streak</div></div></div>' +
+      '<div class="card flat" style="margin-top:12px"><div class="row between"><div><b>Streak freezes: ' + (S.game.freezes || 0) + ' of 3</b><div class="small muted">A freeze covers a short week so your streak survives. Earn one for every 4 full weeks in a row.</div></div><div style="font-size:26px">❄</div></div></div>';
     var n = BADGES.filter(function (b) { return got[b.id]; }).length;
     h += '<div class="section-h"><h2>Awards</h2><span class="small muted">' + n + " of " + BADGES.length + '</span></div><div class="badges">' + BADGES.map(function (b) { return '<div class="badge ' + (got[b.id] ? "got" : "") + '"><div class="bi">' + ic(b.icon) + '</div><div class="t">' + esc(b.name) + '</div><div class="s">' + esc(got[b.id] ? BP.fmtDate(got[b.id]) : b.desc) + "</div></div>"; }).join("") + "</div>";
     h += '<p class="small muted center" style="margin-top:14px">XP: 100 per workout, 10 per working set, 50 per PR.</p>';
+    return h;
+  };
+  VIEWS.goals = function () {
+    var gs = BP.S.goals || [], active = gs.filter(function (g) { return !g.achieved; }), done = gs.filter(function (g) { return g.achieved; });
+    var h = '<button class="btn" id="gAdd">' + ic("target") + " Set a new goal</button>";
+    h += active.length ? '<div class="section-h"><h2>Active</h2></div><div class="list">' + active.map(BP.goalRow).join("") + "</div>" : '<div class="empty" style="margin-top:14px">Pick a lift and a target, like Bench 120 kg by June. Barpath shows the weekly pace and whether you\'re on track.</div>';
+    if (done.length) h += '<div class="section-h"><h2>Achieved</h2></div><div class="list">' + done.map(BP.goalRow).join("") + "</div>";
+    BP.after = function () { $("#gAdd").onclick = function () { BP.goalSheet(); }; BP.$$("[data-goal-edit]").forEach(function (b) { b.onclick = function () { BP.goalSheet(null, b.getAttribute("data-goal-edit")); }; }); };
     return h;
   };
   VIEWS.history = function () {

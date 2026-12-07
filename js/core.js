@@ -3,7 +3,7 @@
   "use strict";
   var BP = window.BP = {};
   var KEY = "barpath:v2", OLD = "barpath:v1";
-  BP.VERSION = "2.2.0";
+  BP.VERSION = "2.3.0";
 
   /* ---------- helpers ---------- */
   var $ = BP.$ = function (s, r) { return (r || document).querySelector(s); };
@@ -81,7 +81,7 @@
   function defaults() {
     return {
       v: 2, onboarded: false, created: new Date().toISOString(),
-      settings: { unit: "kg", bar: 20, restMain: 180, restAcc: 90, autoRest: true, askRPE: true, warmups: true, haptics: true },
+      settings: { unit: "kg", bar: 20, restMain: 180, restAcc: 90, autoRest: true, askRPE: true, warmups: true, haptics: true, checkin: true, smallPlates: false },
       profile: { bw: null, estimates: {} },
       plan: null, routines: [], customEx: [], sessions: [], active: null, prs: {}, notes: {},
       body: { weights: [], meas: [] },

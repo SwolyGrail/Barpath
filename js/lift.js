@@ -75,6 +75,8 @@
     var why = it.why || (fillWhy(it, e));
     var last = lastOf(it.ex), lw = last ? last.sets : [];
     h += '<div class="exc-h">' + BP.exIcon(e.ic) + '<div class="grow"><div class="t">' + (letter ? '<span class="ss-tag">' + letter + "</span> " : "") + esc(e.n) + '</div><div class="s">' + targetLine(it, e) + '</div>' + (why ? '<div class="why">' + esc(why) + "</div>" : "") + '</div><button class="iconbtn ghost" data-more="' + i + '" aria-label="More">' + ic("more") + "</button></div>";
+    var stl = !it.stallSeen && !it.target.presc ? BP.stallOf(it.ex) : null;
+    if (stl && !it.sets.some(function (x) { return x.done && !x.warm; })) h += '<div class="stall"><div class="grow"><b>Stalled for 3 sessions.</b> Same top end since ' + BP.fmtDate(stl.last.date) + '. Want a fix?</div><button class="btn sm" data-stall="' + i + '">Fix it</button></div>';
     h += '<div class="exc-tools"><button data-swap="' + i + '">' + "⇄ Swap</button>" + (/Barbell|Trap Bar|Smith/.test(e.e) && !timed ? '<button data-plates="' + i + '">◎ Plates</button>' : "") + '<button data-cues="' + i + '">Form</button>' + (i < BP.S.active.items.length - 1 ? '<button data-link="' + i + '">' + (it.link ? "Unlink superset" : "Superset ↓") + "</button>" : "") + "</div>";
     if (it.target.presc && cardio) h += '<div class="cardio-box"><div class="presc">' + esc(it.target.presc) + "</div></div>";
     h += '<div class="sets"><div class="set-h"><span class="center">Set</span><span class="center">' + colW + '</span><span class="center">' + colR + '</span><span class="center">RPE</span><span></span></div>';
@@ -116,6 +118,7 @@
     clearInterval(clockT);
     clockT = setInterval(function () { var c = $("#wkClock"); if (!c || !BP.S.active) { clearInterval(clockT); return; } c.textContent = BP.fmtClock((Date.now() - BP.S.active.start) / 1000); }, 1000);
     wake();
+    if (!rest && a.rest && a.rest.end > Date.now() - 45000) startRest(0, "", a.rest);
     BP.$$("[data-w]").forEach(function (inp) { inp.onchange = function () { var p = ij(inp.getAttribute("data-w")), s = a.items[p[0]].sets[p[1]]; s.w = inp.value === "" ? null : BP.toKg(inp.value); BP.save(); }; });
     BP.$$("[data-r]").forEach(function (inp) { inp.onchange = function () { var p = ij(inp.getAttribute("data-r")), s = a.items[p[0]].sets[p[1]]; s.r = inp.value === "" ? null : (parseFloat(inp.value) || 0); BP.save(); }; });
     BP.$$("[data-ok]").forEach(function (b) { b.onclick = function () { logSet(ij(b.getAttribute("data-ok"))); }; });
@@ -125,6 +128,7 @@
     BP.$$("[data-plates]").forEach(function (b) { b.onclick = function () { var it = a.items[+b.getAttribute("data-plates")], nx = it.sets.filter(function (s) { return !s.done; })[0] || it.sets[it.sets.length - 1]; platesSheet((nx && nx.w) || it.sug || BP.S.settings.bar); }; });
     BP.$$("[data-cues]").forEach(function (b) { b.onclick = function () { cuesSheet(a.items[+b.getAttribute("data-cues")].ex); }; });
     BP.$$("[data-link]").forEach(function (b) { b.onclick = function () { BP.toggleSS(a.items, +b.getAttribute("data-link")); BP.save(); BP.rerender(); }; });
+    BP.$$("[data-stall]").forEach(function (b) { b.onclick = function () { stallSheet(+b.getAttribute("data-stall")); }; });
     BP.$$("[data-more]").forEach(function (b) { b.onclick = function () { moreSheet(+b.getAttribute("data-more")); }; });
     $("#wkAdd").onclick = function () { BP.pickExercise({}, function (id) { var e = BP.ex(id), it = { ex: id, slot: null, target: { sets: e.t === "Cardio" ? 1 : 3, reps: e.t === "Cardio" ? "20" : e.t === "Isolation" ? "10–15" : "6–10", rpe: 8 }, link: false }; fillSets(it, e); a.items.push(it); base(id); BP.save(); BP.rerender(); setTimeout(function () { var cards = BP.$$(".exc"); cards[cards.length - 1].scrollIntoView({ behavior: "smooth", block: "center" }); }, 60); }); };
     $("#wkNote").onchange = function () { a.note = this.value; BP.save(); };
@@ -193,14 +197,15 @@
 
   /* ================= Rest timer ================= */
   var rest = null, restT = null;
-  function startRest(sec, label) {
+  function startRest(sec, label, resume) {
     stopRest();
-    rest = { end: Date.now() + sec * 1000, total: sec, label: label || "Rest", fired: false };
+    rest = resume || { end: Date.now() + sec * 1000, total: sec, label: label || "Rest", fired: false };
+    if (BP.S.active) { BP.S.active.rest = rest; BP.save(); }
     var el = document.createElement("div"); el.className = "restbar"; el.id = "restbar";
     el.innerHTML = '<div class="grow"><div class="lbl" id="rbL"></div><div class="tm" id="rbT"></div></div><button id="rbM">−15</button><button id="rbP">+15</button><button id="rbS">Skip</button><div class="fill" id="rbF"></div>';
     document.body.appendChild(el);
-    $("#rbM").onclick = function () { rest.end -= 15000; rest.total = Math.max(15, rest.total - 15); tick(); };
-    $("#rbP").onclick = function () { rest.end += 15000; rest.total += 15; rest.fired = false; tick(); };
+    $("#rbM").onclick = function () { rest.end -= 15000; rest.total = Math.max(15, rest.total - 15); BP.save(); tick(); };
+    $("#rbP").onclick = function () { rest.end += 15000; rest.total += 15; rest.fired = false; BP.save(); tick(); };
     $("#rbS").onclick = stopRest;
     tick(); restT = setInterval(tick, 500);
   }
@@ -215,7 +220,7 @@
     if (left < -45) stopRest();
     if (!BP.S.active) stopRest();
   }
-  function stopRest() { clearInterval(restT); rest = null; var el = $("#restbar"); if (el) el.remove(); }
+  function stopRest() { clearInterval(restT); rest = null; if (BP.S && BP.S.active && BP.S.active.rest) { delete BP.S.active.rest; BP.save(); } var el = $("#restbar"); if (el) el.remove(); }
   BP.stopRest = stopRest;
   var actx = null;
   function beep() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); var o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.12, actx.currentTime); g.gain.exponentialRampToValueAtTime(.001, actx.currentTime + .35); o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + .36); } catch (e) {} }
@@ -270,6 +275,27 @@
       it.sets = wu.concat(it.sets.filter(function (s) { return !s.warm; })); BP.save(); BP.closeSheet(); BP.rerender();
     };
     $("#mvRm", sh).onclick = function () { if (i > 0 && !it.link) a.items[i - 1].link = false; a.items.splice(i, 1); BP.regroup({ items: a.items }); BP.save(); BP.closeSheet(); BP.rerender(); };
+  }
+
+  /* ================= Stall fixes ================= */
+  function stallSheet(i) {
+    var a = BP.S.active, it = a.items[i], e = BP.ex(it.ex), lo = parseInt(it.target.reps, 10) || 8, last = BP.exHistory(it.ex).pop();
+    var newReps = lo <= 6 ? "8–10" : "4–6";
+    var sh = BP.sheet('<div class="eyebrow">' + esc(e.n) + '</div><h3 class="d">Break the plateau</h3><p class="sub">Your best set hasn\'t gone up in 3 sessions. That\'s normal. Pick a fix for today.</p><div class="choices">' +
+      '<button class="choice" data-fx="reset"><div class="grow"><div class="t">Reset and rebuild</div><div class="s">10% lighter today (' + BP.fmtW(BP.roundLoad(last.top.w * 0.9, e)) + '), then add weight each session to pass your old best.</div></div>' + ic("chev", "chev") + "</button>" +
+      '<button class="choice" data-fx="reps"><div class="grow"><div class="t">Change the rep range</div><div class="s">Switch to ' + newReps + " reps for a few sessions. A new stimulus often unlocks progress.</div></div>" + ic("chev", "chev") + "</button>" +
+      '<button class="choice" data-fx="swap"><div class="grow"><div class="t">Swap to a variation</div><div class="s">Same muscles, different movement. Come back to it stronger.</div></div>' + ic("chev", "chev") + "</button>" +
+      '<button class="choice" data-fx="keep"><div class="grow"><div class="t">Keep pushing</div><div class="s">Stay the course. Focus on adding one rep somewhere.</div></div>' + ic("chev", "chev") + "</button></div>");
+    BP.$$("[data-fx]", sh).forEach(function (b) {
+      b.onclick = function () {
+        var fx = b.getAttribute("data-fx"); it.stallSeen = true;
+        if (fx === "reset") { it.sug = BP.roundLoad(last.top.w * 0.9, e); it.why = "Reset: 10% lighter, crisp reps. Add weight each session and pass your old best in a few weeks."; it.sets.forEach(function (x) { if (!x.warm && !x.done) x.w = null; }); BP.snoozeStall(it.ex, 4); }
+        else if (fx === "reps") { it.target.reps = newReps; var inf = BP.suggestInfo(e, newReps, it.target.rpe); it.sug = inf ? inf.w : it.sug; it.why = "New rep range (" + newReps + ") to break the plateau. Weight worked out from your best set."; it.sets.forEach(function (x) { if (!x.warm && !x.done) { x.w = null; x.r = null; } }); BP.snoozeStall(it.ex, 4); }
+        else if (fx === "keep") { BP.snoozeStall(it.ex, 2); }
+        BP.save(); BP.closeSheet();
+        if (fx === "swap") { BP.snoozeStall(it.ex, 4); swapFlow(i); } else BP.rerender();
+      };
+    });
   }
 
   /* ================= Swap flow ================= */
@@ -358,6 +384,8 @@
     sess.xp = 100 + sets * 10 + prs.length * 50 + wins.length * 20 + beat.n * 5; BP.addXp(sess.xp);
     S.sessions.push(sess); S.active = null;
     sess.newBadges = BP.checkBadges ? BP.checkBadges() : [];
+    sess.goalsHit = BP.checkGoals ? BP.checkGoals().map(function (g) { return { ex: g.ex, target: g.target }; }) : [];
+    if (a.checkin) sess.checkin = a.checkin;
     stopRest(); unwake(); BP.save(true);
     BP.go("/summary/" + sess.id + "/new", true);
   }
@@ -373,6 +401,7 @@
     if (s.beat && s.beat.of) h += '<div class="card" style="margin-bottom:12px"><div class="row between"><div><div class="eyebrow">Progressive overload</div><div style="font-weight:700;margin-top:4px">Beat last time on ' + s.beat.n + " of " + s.beat.of + ' sets</div></div><div class="mono" style="font-size:26px;font-weight:700;color:' + (s.beat.n ? "var(--good)" : "var(--muted)") + '">' + Math.round(s.beat.n / s.beat.of * 100) + '%</div></div><div class="wk-prog"><i style="width:' + Math.round(s.beat.n / s.beat.of * 100) + '%;background:var(--good)"></i></div></div>';
     if (s.wins && s.wins.length) h += '<div class="card" style="margin-bottom:12px"><div class="eyebrow">Wins</div>' + s.wins.map(function (w) { return '<div class="row between" style="margin-top:8px"><b>' + esc(BP.ex(w.ex).n) + '</b><span class="small muted">' + (w.type === "rep" ? "Rep PR · " : "") + esc(w.text) + "</span></div>"; }).join("") + "</div>";
     if (s.prs && s.prs.length) h += '<div class="card ink" style="margin-bottom:12px"><div class="eyebrow" style="color:var(--amber)">New records</div>' + s.prs.map(function (p) { return '<div class="row between" style="margin-top:10px"><b>' + esc(BP.ex(p.ex).n) + '</b><span class="mono">' + BP.fmtW(p.w) + " × " + p.r + ' <span style="color:var(--amber)">+' + BP.fmtW(p.e1rm - p.prev, true) + "</span></span></div>"; }).join("") + "</div>";
+    if (fresh && s.goalsHit && s.goalsHit.length) h += '<div class="card" style="margin-bottom:12px;border-color:var(--good)"><div class="eyebrow" style="color:var(--good)">Goal reached</div>' + s.goalsHit.map(function (g) { return '<div style="font-weight:700;margin-top:6px">' + esc(BP.ex(g.ex).n) + " · " + BP.fmtW(g.target) + "</div>"; }).join("") + '<button class="btn sm secondary" data-go="/progress/goals" style="margin-top:10px">Set the next one</button></div>';
     if (fresh && s.newBadges && s.newBadges.length) h += '<div class="card" style="margin-bottom:12px"><div class="eyebrow">Award unlocked</div>' + s.newBadges.map(function (b) { return '<div style="font-weight:700;margin-top:6px">' + esc(b.name) + ' <span class="muted small" style="font-weight:500">· ' + esc(b.desc) + "</span></div>"; }).join("") + "</div>";
     h += '<button class="btn" id="smShare">' + ic("share") + " Share card</button>";
     h += '<div class="section-h"><h2>Exercises</h2></div><div class="list">' + s.items.map(function (it) {
